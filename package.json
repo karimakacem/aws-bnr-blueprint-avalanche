@@ -1,6 +1,6 @@
 {
   "name": "aws-bnr-blueprint-avalanche",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Avalanche Primary Network node runner (mainnet + Fuji) — a non-validator AvalancheGo full node serving the C/P/X-Chain APIs, run from the official avaplatform/avalanchego Docker image",
   "license": "Apache-2.0",
   "repository": {
@@ -25,11 +25,11 @@
       "single-node",
       "ha-nodes"
     ],
-    "defaultConfiguration": "avalanchego-v1.15.1-full.yml",
+    "defaultConfiguration": "avalanchego-v1.15.4-full.yml",
     "availableConfigurations": [
       {
-        "name": "avalanchego-v1.15.1-full.yml",
-        "version": "v1.15.1"
+        "name": "avalanchego-v1.15.4-full.yml",
+        "version": "v1.15.4"
       }
     ],
     "BC_NETWORKS": [

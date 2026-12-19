@@ -37,10 +37,10 @@ production RPC serving.
 
 | Option | Value |
 |---|---|
-| Client | AvalancheGo `v1.15.1` (`avaplatform/avalanchego:v1.15.1`, linux/amd64 + linux/arm64) |
+| Client | AvalancheGo `v1.15.4` (`avaplatform/avalanchego:v1.15.4`, linux/amd64 + linux/arm64) |
 | Networks | `mainnet`, `fuji` |
 | Deployment modes | `single-node`, `ha-nodes` |
-| Default configuration | `avalanchego-v1.15.1-full.yml` |
+| Default configuration | `avalanchego-v1.15.4-full.yml` |
 
 v1.15.x is the Helicon release line. Helicon is active on Fuji (since
 2026-07-28) and mainnet (since 2026-09-22), and nodes on both networks must run
@@ -93,7 +93,7 @@ replace the instance (see [Upgrades](#upgrades)).
 ### Step 1: Configure Environment
 
 ```bash
-cp blueprints/avalanche/samples/.env-fuji-avalanchego-full .env
+cp node_modules/aws-bnr-blueprint-avalanche/samples/.env-fuji-avalanchego-full .env
 # Edit AWS_ACCOUNT_ID and AWS_REGION
 ```
 
@@ -153,10 +153,10 @@ The C-Chain WebSocket endpoint is `ws://<ip>:9650/ext/bc/C/ws`.
 | Variable | Description | Default |
 |---|---|---|
 | `BC_NETWORK` | `mainnet` or `fuji` | — |
-| `CLIENT_CONFIG` | Configuration marker in `configurations/` | `avalanchego-v1.15.1-full.yml` |
+| `CLIENT_CONFIG` | Configuration marker in `configurations/` | `avalanchego-v1.15.4-full.yml` |
 
 The node has no protocol-specific `.env` variables. Its settings live in the
-configuration marker `configurations/avalanchego-v1.15.1-full.yml`, which
+configuration marker `configurations/avalanchego-v1.15.4-full.yml`, which
 `node.sh` reads to write two AvalancheGo config files under `/data/avalanchego`:
 
 - `configs/node.json`: network id, HTTP bind (internal IP, port 9650),
@@ -164,7 +164,10 @@ configuration marker `configurations/avalanchego-v1.15.1-full.yml`, which
   (admin off; info, health and metrics on; indexer off).
 - `configs/chains/C/config.json`: `state-sync-enabled: true`,
   `pruning-enabled: true`, and the C-Chain JSON-RPC namespaces
-  (`web3, net, txpool, price, chain, tx, subscription, avalanche`). The
+  (`web3, net, txpool, price, chain, tx, subscription, filter, logs,
+  avalanche`). Since AvalancheGo v1.15.3, `eth_getLogs` is served only by
+  `logs` and the polling filter methods only by `filter`; a list without them
+  stops serving those methods without an error. The
   `trace` (`debug_trace*`) namespace is left out; add it to `c_chain_apis` in
   the marker if you need it.
 
@@ -212,6 +215,13 @@ to syslog under the tag `avalanchego`.
   sets `http-allowed-hosts` to `*`; check that the file was not edited.
 - **Metrics not appearing:** metrics are served at
   `http://<internal-ip>:9650/ext/metrics` (Prometheus format).
+- **Sync panels empty:** `user-data/syncchecker.sh` reports the C-Chain's
+  `c1_block_height` and `c1_blocks_behind` to the `CWAgent` namespace every
+  minute, compared with Avalanche's public API. Check
+  `sudo journalctl -u syncchecker -n 20`. The C-Chain RPC answers only after
+  bootstrap, so the height is 0 until then.
+- **`eth_getLogs` returns `method not found`:** the `logs` namespace is missing
+  from `c_chain_apis` in the configuration file.
 - **Health check failures (HA):** `/ext/health` returns 503 until all chains
   have bootstrapped. A node still syncing when
   `HA_ALB_HEALTHCHECK_GRACE_PERIOD_MIN` (360 min in the sample) expires is
@@ -223,14 +233,17 @@ See the Node Runners [Troubleshooting Guide](https://aws-samples.github.io/aws-b
 
 ## Upgrades
 
-- **Upgrade AvalancheGo:** bump `avalanchego_image` in
-  `configurations/avalanchego-v1.15.1-full.yml` (rename the file to the new
-  version) via the `@version-update` workflow, then redeploy. Watch the
+- **Upgrade AvalancheGo:** run `scripts/bump.sh` (see
+  [Maintenance](#maintenance)), then redeploy. Watch the
   [release notes](https://github.com/ava-labs/avalanchego/releases) for
   mandatory network-upgrade deadlines.
 - **Rolling updates (HA):** the Auto Scaling Group replaces instances one at a
   time. Each replacement starts with an empty instance store and bootstraps
   again (hours), so keep at least two nodes.
+- **Host OS updates:** Ubuntu's unattended-upgrades still installs security
+  updates, but `needrestart` is told to leave `node.service` alone, because
+  the container ships its own libraries. A kernel update needs a reboot you
+  schedule yourself.
 - **Reclaiming disk (resync):** replace the instance with a fresh one; it
   state-syncs to ~500 GB. On HA, terminate one node at a time and wait for its
   replacement to turn healthy.
@@ -296,13 +309,14 @@ instance store is wiped.
 - [Run AvalancheGo with Docker](https://build.avax.network/docs/nodes/run-a-node/using-docker)
 - [System requirements](https://build.avax.network/docs/nodes/system-requirements)
 - [Chain state management](https://build.avax.network/docs/nodes/node-storage/chain-state-management)
-- [C-Chain config reference (v1.15.1)](https://github.com/ava-labs/avalanchego/blob/v1.15.1/vms/saevm/cchain/config.md)
-- [AvalancheGo config flags (v1.15.1)](https://github.com/ava-labs/avalanchego/blob/v1.15.1/config/config.md)
+- [C-Chain config reference (v1.15.4)](https://github.com/ava-labs/avalanchego/blob/v1.15.4/vms/saevm/cchain/config.md)
+- [AvalancheGo config flags (v1.15.4)](https://github.com/ava-labs/avalanchego/blob/v1.15.4/config/config.md)
 - [Health API](https://build.avax.network/docs/rpcs/other/health-rpc)
 
 ## Support
 
-Open an issue in the [aws-blockchain-node-runners](https://github.com/aws-samples/aws-blockchain-node-runners) repository.
+Open an issue in [this repository](https://github.com/karimakacem/aws-bnr-blueprint-avalanche/issues).
+For framework issues, use [aws-blockchain-node-runners](https://github.com/aws-samples/aws-blockchain-node-runners).
 
 ## Maintenance
 
