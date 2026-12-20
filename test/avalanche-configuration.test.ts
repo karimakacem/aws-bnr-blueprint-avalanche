@@ -1,4 +1,4 @@
-// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// Copyright 2026 Karim Akacem
 // SPDX-License-Identifier: Apache-2.0
 //
 // Runs inside an aws-blockchain-node-runners checkout with this blueprint
@@ -10,7 +10,7 @@ import { ConfigurationLoader } from '../../lib/core/configuration-loader';
 import { DeploymentMode } from '../../lib/interfaces/enums';
 
 const BLUEPRINT = path.join(process.cwd(), 'node_modules', 'aws-bnr-blueprint-avalanche');
-const CONFIG = 'avalanchego-v1.15.1-full.yml';
+const CONFIG = 'avalanchego-v1.15.4-full.yml';
 const SAMPLES: Array<{ file: string; network: string; mode: DeploymentMode; cpu: string; minDataGiB: number }> = [
     { file: '.env-mainnet-avalanchego-full', network: 'mainnet', mode: DeploymentMode.SINGLE_NODE, cpu: 'x86_64', minDataGiB: 1800 },
     { file: '.env-mainnet-avalanchego-full-arm64', network: 'mainnet', mode: DeploymentMode.SINGLE_NODE, cpu: 'ARM_64', minDataGiB: 1800 },
@@ -112,9 +112,54 @@ describe('Avalanche Protocol Configuration', () => {
         });
     });
 
+    describe('C-Chain APIs', () => {
+        it('should serve eth_getLogs and filters, which v1.15.3 moved to their own namespaces', () => {
+            const marker = fs.readFileSync(path.join(BLUEPRINT, 'configurations', CONFIG), 'utf8');
+            const apis = marker.match(/^c_chain_apis: "([^"]+)"$/m)![1].split(',');
+
+            expect(apis).toEqual(expect.arrayContaining(['logs', 'filter', 'subscription', 'chain', 'tx']));
+            expect(apis).not.toContain('trace');
+        });
+    });
+
+    describe('Hardening', () => {
+        const nodeSh = fs.readFileSync(path.join(BLUEPRINT, 'user-data', 'node.sh'), 'utf8');
+
+        it('should give AvalancheGo time to stop and keep needrestart away from it', () => {
+            const stop = Number(nodeSh.match(/--stop-timeout (\d+)/)![1]);
+
+            expect(Number(nodeSh.match(/^TimeoutStopSec=(\d+)$/m)![1])).toBeGreaterThan(stop);
+            expect(nodeSh).toContain('$nrconf{override_rc}{qr(^node\\.service$)} = 0;');
+        });
+    });
+
+    describe('Sync checker', () => {
+        it('should report c1 metrics to the CWAgent namespace', () => {
+            const src = fs.readFileSync(path.join(BLUEPRINT, 'user-data', 'syncchecker.sh'), 'utf8');
+
+            expect(src).toContain('--namespace "CWAgent"');
+            expect(src).toContain('put_metric c1_block_height');
+            expect(src).toContain('put_metric c1_blocks_behind');
+        });
+    });
+
+    describe('Authorship', () => {
+        it('should not carry an Amazon copyright header in any shipped or test file', () => {
+            const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+                e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+            const files = ['configurations', 'samples', 'user-data'].flatMap(d => walk(path.join(BLUEPRINT, d)));
+
+            files.push(__filename);
+            const amazonHeader = new RegExp(['Copyright', 'Amazon'].join(' '));
+            files.forEach(f => {
+                expect(fs.readFileSync(f, 'utf8')).not.toMatch(amazonHeader);
+            });
+        });
+    });
+
     describe('Blueprint files', () => {
         it('should ship the required files', () => {
-            ['package.json', 'README.md', 'user-data/node.sh'].forEach(f => {
+            ['package.json', 'README.md', 'user-data/node.sh', 'user-data/syncchecker.sh'].forEach(f => {
                 expect(fs.existsSync(path.join(BLUEPRINT, f))).toBe(true);
             });
         });

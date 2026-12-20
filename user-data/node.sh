@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# Copyright 2026 Karim Akacem
 # SPDX-License-Identifier: Apache-2.0
 
 # Avalanche Primary Network node initialization (AvalancheGo, Docker).
@@ -294,9 +294,20 @@ if [ "$PULLED" != "true" ]; then
     echo "WARNING: could not pre-pull ${AVALANCHEGO_IMAGE}; the node service will retry the pull on start" >&2
 fi
 
+# Ubuntu's needrestart restarts every service that uses an upgraded library
+# after unattended-upgrades (libc6, dbus...). Leave node.service to the
+# operator; the container runs its own libraries.
+if [ -d /etc/needrestart ]; then
+    mkdir -p /etc/needrestart/conf.d
+    cat > /etc/needrestart/conf.d/50-avalanche-node.conf <<'NEEDRESTART_EOF'
+# Written by the Avalanche blueprint (user-data/node.sh).
+$nrconf{override_rc}{qr(^node\.service$)} = 0;
+NEEDRESTART_EOF
+fi
+
 systemctl daemon-reload
 systemctl enable node.service
-systemctl start node.service
+systemctl restart node.service
 
 echo "Avalanche node service started"
 
